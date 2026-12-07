@@ -1,0 +1,31 @@
+services:
+  surgeon-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
+      - SANDBOX_IMAGE=python:3.12-slim
+      - SANDBOX_TIMEOUT_SEC=30
+      - MAX_CONCURRENT_AGENTS=4
+    depends_on:
+      - docker-socket-proxy
+    restart: unless-stopped
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.2.0
+    environment:
+      - CONTAINERS=1
+      - IMAGES=1
+      - POST=1
+      - EXEC=1
+      - NETWORKS=0
+      - VOLUMES=0
+      - SECRETS=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true

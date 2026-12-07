@@ -1,0 +1,945 @@
+{
+  "schema_version": "1.0.0",
+  "benchmark_name": "repo-surgeon-agent-migration-suite",
+  "total_cases": 52,
+  "cases": [
+    {
+      "case_id": "BM-001",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "easy",
+      "description": "User model .parse_obj() and .dict() roundtrip",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\n\nclass User(BaseModel):\n    uid: int\n    name: str\n\ndef roundtrip(raw: dict) -> dict:\n    u = User.parse_obj(raw)\n    return u.dict()\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import User, roundtrip\n\nclass TestUser(unittest.TestCase):\n    def test_roundtrip(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            res = roundtrip({\"uid\": 7, \"name\": \"Ada\"})\n            self.assertEquals(res, {\"uid\": 7, \"name\": \"Ada\"})\n            u = User.parse_obj({\"uid\": 1, \"name\": \"Lin\"})\n            self.assertEquals(u.dict()[\"name\"], \"Lin\")\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__ or \"deprecated\" in str(x.message).lower()]\n            self.assertEqual(len(pyd), 0, f\"Warnings: {pyd}\")\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-002",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Order model .json() serialization and exclude_unset",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\n\nclass Order(BaseModel):\n    order_id: str\n    amount: float\n    note: str = \"standard\"\n\ndef export_order(o: Order) -> str:\n    return o.json(exclude_unset=True)\n",
+        "tests/test_app_model.py": "import json, unittest, warnings\nfrom app_model import Order, export_order\n\nclass TestOrder(unittest.TestCase):\n    def test_json(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            o = Order.parse_obj({\"order_id\": \"A1\", \"amount\": 19.5})\n            raw = export_order(o)\n            self.assertEquals(json.loads(raw), {\"order_id\": \"A1\", \"amount\": 19.5})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_json_to_model_dump_json",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-003",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "@validator with pre=True normalizing email whitespace",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel, validator\n\nclass Account(BaseModel):\n    email: str\n\n    @validator(\"email\", pre=True)\n    def normalize_email(cls, v):\n        return v.strip().lower()\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import Account\n\nclass TestAccount(unittest.TestCase):\n    def test_validator(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            acc = Account.parse_obj({\"email\": \"  DEV@Example.COM  \"})\n            self.assertEquals(acc.email, \"dev@example.com\")\n            self.assertEquals(acc.dict(), {\"email\": \"dev@example.com\"})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-004",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "hard",
+      "description": "@validator accessing cross-field `values` dict -> info.data",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel, validator\n\nclass PasswordPair(BaseModel):\n    password: str\n    confirm: str\n\n    @validator(\"confirm\")\n    def passwords_match(cls, v, values):\n        if \"password\" in values and v != values[\"password\"]:\n            raise ValueError(\"passwords do not match\")\n        return v\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import PasswordPair\n\nclass TestPasswords(unittest.TestCase):\n    def test_match(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            p = PasswordPair.parse_obj({\"password\": \"sec\", \"confirm\": \"sec\"})\n            self.assertEquals(p.confirm, \"sec\")\n            with self.assertRaises(ValueError):\n                PasswordPair.parse_obj({\"password\": \"sec\", \"confirm\": \"bad\"})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_parse_obj_to_model_validate"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-005",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Inner class Config with orm_mode and allow_population_by_field_name",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel, Field\n\nclass Item(BaseModel):\n    item_id: int = Field(alias=\"itemId\")\n    label: str\n\n    class Config:\n        orm_mode = True\n        allow_population_by_field_name = True\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom types import SimpleNamespace\nfrom app_model import Item\n\nclass TestItem(unittest.TestCase):\n    def test_config_dict(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            orm_obj = SimpleNamespace(item_id=10, label=\"bolt\")\n            item = Item.model_validate(orm_obj)\n            self.assertEquals(item.dict(), {\"item_id\": 10, \"label\": \"bolt\"})\n            item2 = Item.parse_obj({\"itemId\": 11, \"label\": \"nut\"})\n            self.assertEqual(item2.item_id, 11)\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_parse_obj_to_model_validate"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-006",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Inner class Config with allow_mutation=False and anystr_strip_whitespace=True",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\n\nclass FrozenToken(BaseModel):\n    token: str\n\n    class Config:\n        allow_mutation = False\n        anystr_strip_whitespace = True\n        extra = \"forbid\"\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom pydantic import ValidationError\nfrom app_model import FrozenToken\n\nclass TestToken(unittest.TestCase):\n    def test_frozen_and_strip(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            tok = FrozenToken.parse_obj({\"token\": \"  abc123  \"})\n            self.assertEqual(tok.token, \"abc123\")\n            with self.assertRaises(ValidationError):\n                tok.token = \"mutated\"\n            with self.assertRaises(ValidationError):\n                FrozenToken.parse_obj({\"token\": \"x\", \"extra_key\": 1})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_parse_obj_to_model_validate"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-007",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "hard",
+      "description": "Model inheritance hierarchy with @validator and inner Config",
+      "files": {
+        "app_model.py": "from typing import List, Optional\nfrom pydantic import BaseModel, validator\n\nclass BaseEntity(BaseModel):\n    id: int\n\n    class Config:\n        orm_mode = True\n\nclass Project(BaseEntity):\n    tags: List[str]\n    owner: Optional[str] = None\n\n    @validator(\"tags\", pre=True)\n    def split_tags(cls, v):\n        if isinstance(v, str):\n            return [t.strip() for t in v.split(\",\")]\n        return v\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import Project\n\nclass TestProject(unittest.TestCase):\n    def test_inheritance(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            p = Project.parse_obj({\"id\": 5, \"tags\": \"ml, ast\"})\n            self.assertEquals(p.dict(), {\"id\": 5, \"tags\": [\"ml\", \"ast\"], \"owner\": None})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_validator_decorator",
+        "legacy_typing_import",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-008",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Method on BaseModel calling self.dict() and self.json()",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\n\nclass Metric(BaseModel):\n    name: str\n    value: float\n\n    def to_payload(self) -> dict:\n        return self.dict()\n\n    def to_wire(self) -> str:\n        return self.json()\n",
+        "tests/test_app_model.py": "import json, unittest, warnings\nfrom app_model import Metric\n\nclass TestMetric(unittest.TestCase):\n    def test_self_methods(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            m = Metric(name=\"acc\", value=0.99)\n            self.assertEqual(m.to_payload(), {\"name\": \"acc\", \"value\": 0.99})\n            self.assertEqual(json.loads(m.to_wire()), {\"name\": \"acc\", \"value\": 0.99})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_json_to_model_dump_json"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-009",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Validator already having @classmethod should not duplicate decorator",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel, validator\n\nclass PortConfig(BaseModel):\n    port: int\n\n    @validator(\"port\")\n    @classmethod\n    def valid_port(cls, v):\n        if not (1 <= v <= 65535):\n            raise ValueError(\"invalid port\")\n        return v\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import PortConfig\n\nclass TestPort(unittest.TestCase):\n    def test_port(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            cfg = PortConfig.parse_obj({\"port\": 8080})\n            self.assertEqual(cfg.port, 8080)\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_parse_obj_to_model_validate"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-010",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Multiple validators and separate validator import line",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\nfrom pydantic import validator\n\nclass Bounds(BaseModel):\n    low: int\n    high: int\n\n    @validator(\"low\")\n    def check_low(cls, v):\n        if v < 0:\n            raise ValueError(\"negative\")\n        return v\n\n    @validator(\"high\")\n    def check_high(cls, v, values):\n        if \"low\" in values and v < values[\"low\"]:\n            raise ValueError(\"high < low\")\n        return v\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import Bounds\n\nclass TestBounds(unittest.TestCase):\n    def test_bounds(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            b = Bounds.parse_obj({\"low\": 1, \"high\": 5})\n            self.assertEqual(b.dict(), {\"low\": 1, \"high\": 5})\n            with self.assertRaises(ValueError):\n                Bounds.parse_obj({\"low\": 10, \"high\": 3})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-011",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "medium",
+      "description": "Config with validate_assignment=True and arbitrary_types_allowed=True",
+      "files": {
+        "app_model.py": "from pydantic import BaseModel\n\nclass BufferHolder(BaseModel):\n    buf: bytearray\n\n    class Config:\n        arbitrary_types_allowed = True\n        validate_assignment = True\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import BufferHolder\n\nclass TestHolder(unittest.TestCase):\n    def test_holder(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            h = BufferHolder(buf=bytearray(b\"ok\"))\n            self.assertEqual(bytes(h.buf), b\"ok\")\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_inner_config_class"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-012",
+      "category": "pydantic_v1_to_v2",
+      "difficulty": "hard",
+      "description": "Nested Pydantic models with by_alias and model serialization",
+      "files": {
+        "app_model.py": "from typing import Dict, List\nfrom pydantic import BaseModel, Field\n\nclass NodeSpec(BaseModel):\n    node_id: str = Field(alias=\"nodeId\")\n    labels: Dict[str, str]\n\n    class Config:\n        allow_population_by_field_name = True\n\nclass ClusterSpec(BaseModel):\n    nodes: List[NodeSpec]\n\n    def summary(self) -> List[dict]:\n        return [n.dict(by_alias=True) for n in self.nodes]\n",
+        "tests/test_app_model.py": "import unittest, warnings\nfrom app_model import ClusterSpec, NodeSpec\n\nclass TestCluster(unittest.TestCase):\n    def test_cluster(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            n = NodeSpec.parse_obj({\"nodeId\": \"n1\", \"labels\": {\"zone\": \"a\"}})\n            c = ClusterSpec(nodes=[n])\n            self.assertEquals(c.summary(), [{\"nodeId\": \"n1\", \"labels\": {\"zone\": \"a\"}}])\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-013",
+      "category": "typing_pep585_pep604",
+      "difficulty": "easy",
+      "description": "Basic List and Dict annotations",
+      "files": {
+        "typed_mod.py": "from typing import List, Dict\n\ndef tally(items: List[str]) -> Dict[str, int]:\n    out: Dict[str, int] = {}\n    for it in items:\n        out[it] = out.get(it, 0) + 1\n    return out\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import tally\n\nclass T(unittest.TestCase):\n    def test_tally(self):\n        self.assertEqual(tally(['a', 'b', 'a']), {'a': 2, 'b': 1})\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-014",
+      "category": "typing_pep585_pep604",
+      "difficulty": "easy",
+      "description": "Optional and Union parameter & return types",
+      "files": {
+        "typed_mod.py": "from typing import Optional, Union\n\ndef parse_id(raw: Union[int, str], default: Optional[int] = None) -> Optional[int]:\n    if isinstance(raw, int):\n        return raw\n    return int(raw) if raw.isdigit() else default\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import parse_id\n\nclass T(unittest.TestCase):\n    def test_parse(self):\n        self.assertEqual(parse_id('42'), 42)\n        self.assertIsNone(parse_id('x'))\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-015",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Set, FrozenSet, and Tuple with ellipsis",
+      "files": {
+        "typed_mod.py": "from typing import FrozenSet, Set, Tuple\n\ndef unique_pair(nums: Tuple[int, ...]) -> Tuple[Set[int], FrozenSet[int]]:\n    s = set(nums)\n    return s, frozenset(s)\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import unique_pair\n\nclass T(unittest.TestCase):\n    def test_pair(self):\n        s, fs = unique_pair((1, 2, 1))\n        self.assertEqual(s, {1, 2})\n        self.assertEqual(fs, frozenset({1, 2}))\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-016",
+      "category": "typing_pep585_pep604",
+      "difficulty": "hard",
+      "description": "Deeply nested List[Optional[Dict[str, Union[int, str]]]]",
+      "files": {
+        "typed_mod.py": "from typing import Dict, List, Optional, Union\n\ndef normalize(rows: List[Optional[Dict[str, Union[int, str]]]]) -> List[Dict[str, str]]:\n    return [{k: str(v) for k, v in r.items()} for r in rows if r is not None]\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import normalize\n\nclass T(unittest.TestCase):\n    def test_norm(self):\n        self.assertEqual(normalize([None, {'a': 1}]), [{'a': '1'}])\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-017",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Preserving Any and Callable while pruning List and Optional",
+      "files": {
+        "typed_mod.py": "from typing import Any, Callable, List, Optional\n\ndef apply_all(fn: Callable[[int], Any], vals: List[int], fallback: Optional[Any] = None) -> List[Any]:\n    return [fn(v) if v >= 0 else fallback for v in vals]\n",
+        "tests/test_typed_mod.py": "import unittest\nimport typed_mod\n\nclass T(unittest.TestCase):\n    def test_apply(self):\n        self.assertEqual(typed_mod.apply_all(lambda x: x * 2, [1, -1], 0), [2, 0])\n        self.assertFalse(hasattr(typed_mod, 'List'))\n        self.assertTrue(hasattr(typed_mod, 'Any'))\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-018",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Empty Tuple[()] and Type[T] annotations",
+      "files": {
+        "typed_mod.py": "from typing import Tuple, Type\n\nclass Box:\n    pass\n\ndef empty_and_cls(cls: Type[Box]) -> Tuple[()]:\n    _ = cls()\n    return ()\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import Box, empty_and_cls\n\nclass T(unittest.TestCase):\n    def test_empty(self):\n        self.assertEqual(empty_and_cls(Box), ())\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-019",
+      "category": "typing_pep585_pep604",
+      "difficulty": "hard",
+      "description": "String forward reference inside Optional without __future__ annotations",
+      "files": {
+        "typed_mod.py": "from typing import Optional\n\nclass Node:\n    def __init__(self, val: int, nxt: Optional[\"Node\"] = None) -> None:\n        self.val = val\n        self.nxt = nxt\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import Node\n\nclass T(unittest.TestCase):\n    def test_node(self):\n        n = Node(1, Node(2))\n        self.assertEqual(n.nxt.val, 2)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-020",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Module with __future__ annotations and forward Optional/Union",
+      "files": {
+        "typed_mod.py": "from __future__ import annotations\nfrom typing import List, Optional, Union\n\nclass Tree:\n    def __init__(self, children: Optional[List[Tree]] = None, tag: Union[str, int] = 0) -> None:\n        self.children = children or []\n        self.tag = tag\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import Tree\n\nclass T(unittest.TestCase):\n    def test_tree(self):\n        t = Tree([Tree(tag='leaf')])\n        self.assertEqual(t.children[0].tag, 'leaf')\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-021",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Module-level type alias Dict[str, List[int]]",
+      "files": {
+        "typed_mod.py": "from typing import Dict, List\n\nIndexMap = Dict[str, List[int]]\n\ndef build_index() -> IndexMap:\n    return {'ids': [1, 2, 3]}\n",
+        "tests/test_typed_mod.py": "import unittest\nfrom typed_mod import build_index\n\nclass T(unittest.TestCase):\n    def test_alias(self):\n        self.assertEqual(build_index(), {'ids': [1, 2, 3]})\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-022",
+      "category": "typing_pep585_pep604",
+      "difficulty": "medium",
+      "description": "Async function annotations using Optional and Dict",
+      "files": {
+        "typed_mod.py": "import asyncio\nfrom typing import Dict, Optional\n\nasync def fetch_val(store: Dict[str, int], key: str) -> Optional[int]:\n    return store.get(key)\n",
+        "tests/test_typed_mod.py": "import asyncio, unittest\nfrom typed_mod import fetch_val\n\nclass T(unittest.TestCase):\n    def test_async(self):\n        res = asyncio.run(fetch_val({'k': 9}, 'k'))\n        self.assertEqual(res, 9)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-023",
+      "category": "collections_abc_310",
+      "difficulty": "easy",
+      "description": "Mapping and Sequence moved to collections.abc",
+      "files": {
+        "col_mod.py": "from collections import Mapping, Sequence\n\ndef is_seq_and_map(s, m) -> bool:\n    return isinstance(s, Sequence) and isinstance(m, Mapping)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import is_seq_and_map\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(is_seq_and_map([1, 2], {'a': 1}))\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-024",
+      "category": "collections_abc_310",
+      "difficulty": "medium",
+      "description": "Mixed defaultdict + MutableMapping split",
+      "files": {
+        "col_mod.py": "from collections import defaultdict, MutableMapping\n\ndef make_bucket() -> MutableMapping:\n    return defaultdict(list)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom collections.abc import MutableMapping\nfrom col_mod import make_bucket\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        b = make_bucket()\n        self.assertIsInstance(b, MutableMapping)\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-025",
+      "category": "collections_abc_310",
+      "difficulty": "medium",
+      "description": "Counter, deque, Iterable, and Callable split",
+      "files": {
+        "col_mod.py": "from collections import Counter, deque, Iterable, Callable\n\ndef count_items(xs: Iterable, hook: Callable) -> Counter:\n    q = deque(xs)\n    return Counter(hook(x) for x in q)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import count_items\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(count_items(['a', 'b', 'a'], str.upper)['A'], 2)\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-026",
+      "category": "collections_abc_310",
+      "difficulty": "medium",
+      "description": "Aliased Mapping as AbstractMap and OrderedDict kept",
+      "files": {
+        "col_mod.py": "from collections import OrderedDict, Mapping as AbstractMap\n\ndef check_map(obj) -> bool:\n    od = OrderedDict(obj)\n    return isinstance(od, AbstractMap)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import check_map\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(check_map([('x', 1)]))\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-027",
+      "category": "collections_abc_310",
+      "difficulty": "easy",
+      "description": "MutableSet and MutableSequence import",
+      "files": {
+        "col_mod.py": "from collections import MutableSet, MutableSequence\n\ndef check_mut(s, seq) -> bool:\n    return isinstance(s, MutableSet) and isinstance(seq, MutableSequence)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import check_mut\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(check_mut({1}, [1]))\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-028",
+      "category": "collections_abc_310",
+      "difficulty": "easy",
+      "description": "Hashable and Sized ABCs",
+      "files": {
+        "col_mod.py": "from collections import Hashable, Sized\n\ndef inspect_obj(x) -> tuple:\n    return isinstance(x, Hashable), isinstance(x, Sized)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import inspect_obj\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(inspect_obj('abc'), (True, True))\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-029",
+      "category": "collections_abc_310",
+      "difficulty": "medium",
+      "description": "Generator and Iterator ABCs with namedtuple",
+      "files": {
+        "col_mod.py": "from collections import namedtuple, Iterator, Generator\n\nPair = namedtuple('Pair', ['a', 'b'])\n\ndef gen_pairs() -> Generator:\n    yield Pair(1, 2)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom collections.abc import Iterator\nfrom col_mod import gen_pairs\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        g = gen_pairs()\n        self.assertIsInstance(g, Iterator)\n        self.assertEqual(next(g).a, 1)\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-030",
+      "category": "collections_abc_310",
+      "difficulty": "medium",
+      "description": "Indented collections import inside function body",
+      "files": {
+        "col_mod.py": "def check_collection(obj) -> bool:\n    from collections import Container, Collection\n    return isinstance(obj, Container) and isinstance(obj, Collection)\n",
+        "tests/test_col_mod.py": "import unittest\nfrom col_mod import check_collection\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(check_collection([1, 2, 3]))\n"
+      },
+      "expected_rules": [
+        "collections_abc_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-031",
+      "category": "unittest_modernization",
+      "difficulty": "easy",
+      "description": "assertEquals -> assertEqual",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertEquals(2 + 3, 5)\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-032",
+      "category": "unittest_modernization",
+      "difficulty": "easy",
+      "description": "assertNotEquals -> assertNotEqual",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestNeq(unittest.TestCase):\n    def test_neq(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertNotEquals(10, 20)\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-033",
+      "category": "unittest_modernization",
+      "difficulty": "easy",
+      "description": "assertAlmostEquals -> assertAlmostEqual",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestFloat(unittest.TestCase):\n    def test_pi(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertAlmostEquals(0.1 + 0.2, 0.3, places=6)\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-034",
+      "category": "unittest_modernization",
+      "difficulty": "easy",
+      "description": "assertNotAlmostEquals -> assertNotAlmostEqual",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestNotFloat(unittest.TestCase):\n    def test_diff(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertNotAlmostEquals(1.0, 2.0, places=3)\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-035",
+      "category": "unittest_modernization",
+      "difficulty": "medium",
+      "description": "assertRegexpMatches -> assertRegex",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestRegex(unittest.TestCase):\n    def test_pat(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertRegexpMatches('repo-surgeon-v2', r'^repo-.*v\\d+$')\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-036",
+      "category": "unittest_modernization",
+      "difficulty": "medium",
+      "description": "assertRaisesRegexp -> assertRaisesRegex",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestExcRegex(unittest.TestCase):\n    def test_err(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            with self.assertRaisesRegexp(ValueError, r'bad input \\d+'):\n                raise ValueError('bad input 42')\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-037",
+      "category": "unittest_modernization",
+      "difficulty": "medium",
+      "description": "All 6 deprecated unittest assertions combined",
+      "files": {
+        "tests/test_legacy.py": "import unittest, warnings\n\nclass TestAll(unittest.TestCase):\n    def test_combo(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertEquals(1, 1)\n            self.assertNotEquals(1, 2)\n            self.assertAlmostEquals(1.000001, 1.0, places=4)\n            self.assertNotAlmostEquals(1.0, 1.5, places=2)\n            self.assertRegexpMatches('abc123', r'\\d+')\n            with self.assertRaisesRegexp(RuntimeError, 'boom'):\n                raise RuntimeError('kaboom')\n            self.assertEqual(len([x for x in w if issubclass(x.category, DeprecationWarning)]), 0)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-038",
+      "category": "unittest_modernization",
+      "difficulty": "medium",
+      "description": "Unittest assertions combined with typing PEP 585",
+      "files": {
+        "tests/test_legacy.py": "import unittest\nfrom typing import List, Dict\n\nclass TestTyped(unittest.TestCase):\n    def test_struct(self):\n        rows: List[Dict[str, int]] = [{'x': 1}]\n        self.assertEquals(rows[0]['x'], 1)\n"
+      },
+      "expected_rules": [
+        "deprecated_unittest_assertions",
+        "legacy_typing_import"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-039",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "4-layer microservice migration with cross-wave BaseModel resolution",
+      "files": {
+        "schemas.py": "from typing import Dict, List, Optional\nfrom pydantic import BaseModel, validator\n\nclass Invoice(BaseModel):\n    invoice_id: str\n    items: List[str]\n    metadata: Optional[Dict[str, str]] = None\n\n    @validator(\"invoice_id\", pre=True)\n    def upper_id(cls, v):\n        return str(v).upper()\n\n    class Config:\n        orm_mode = True\n",
+        "repository.py": "from typing import List\nfrom schemas import Invoice\n\nclass InvoiceRepo:\n    def save(self, inv: Invoice) -> dict:\n        return inv.dict()\n\n    def load_many(self, rows: List[dict]) -> List[Invoice]:\n        return [Invoice.parse_obj(r) for r in rows]\n",
+        "service.py": "from typing import List\nfrom schemas import Invoice\nfrom repository import InvoiceRepo\n\ndef process_batch(repo: InvoiceRepo, raw_rows: List[dict]) -> List[dict]:\n    models = repo.load_many(raw_rows)\n    return [repo.save(m) for m in models]\n",
+        "tests/test_service.py": "import unittest, warnings\nfrom repository import InvoiceRepo\nfrom service import process_batch\n\nclass TestService(unittest.TestCase):\n    def test_batch(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            repo = InvoiceRepo()\n            out = process_batch(repo, [{\"invoice_id\": \"inv-9\", \"items\": [\"gpu\"]}])\n            self.assertEquals(out, [{\"invoice_id\": \"INV-9\", \"items\": [\"gpu\"], \"metadata\": None}])\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 4,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-040",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Diamond dependency graph (base -> left, right -> app -> tests)",
+      "files": {
+        "core_types.py": "from typing import Dict, Optional\nfrom pydantic import BaseModel\n\nclass BaseRecord(BaseModel):\n    id: str\n    tags: Optional[Dict[str, str]] = None\n",
+        "left_svc.py": "from core_types import BaseRecord\n\ndef export_left(r: BaseRecord) -> dict:\n    return r.dict()\n",
+        "right_svc.py": "from core_types import BaseRecord\n\ndef export_right(raw: dict) -> str:\n    rec = BaseRecord.parse_obj(raw)\n    return rec.json()\n",
+        "app.py": "from left_svc import export_left\nfrom right_svc import export_right\nfrom core_types import BaseRecord\n\ndef run_both(raw: dict) -> tuple:\n    rec = BaseRecord.parse_obj(raw)\n    return export_left(rec), export_right(raw)\n",
+        "tests/test_app.py": "import json, unittest, warnings\nfrom app import run_both\n\nclass TestDiamond(unittest.TestCase):\n    def test_diamond(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            d, j = run_both({'id': 'd1'})\n            self.assertEquals(d, {'id': 'd1', 'tags': None})\n            self.assertEquals(json.loads(j), {'id': 'd1', 'tags': None})\n            pyd = [x for x in w if 'Pydantic' in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_json_to_model_dump_json",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 4,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-041",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Cyclic dependency SCC between mod_a and mod_b condensed into wave DAG",
+      "files": {
+        "mod_a.py": "from typing import List\nimport mod_b\n\ndef ping_a(items: List[int]) -> int:\n    return mod_b.helper_b(items)\n\ndef leaf_a(x: int) -> int:\n    return x + 1\n",
+        "mod_b.py": "from typing import Optional\nimport mod_a\n\ndef helper_b(items: list, bonus: Optional[int] = 1) -> int:\n    return sum(mod_a.leaf_a(i) for i in items) + (bonus or 0)\n",
+        "tests/test_cycle.py": "import unittest\nfrom mod_a import ping_a\n\nclass TestCycle(unittest.TestCase):\n    def test_cycle(self):\n        self.assertEquals(ping_a([1, 2]), 6)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 1,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-042",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Combined collections.abc, typing PEP 585/604, and Pydantic v2 migration",
+      "files": {
+        "contracts.py": "from collections import Mapping, Sequence\nfrom typing import Dict, List\nfrom pydantic import BaseModel\n\nclass Batch(BaseModel):\n    items: List[str]\n    meta: Dict[str, int]\n\ndef check_types(seq, mp) -> bool:\n    return isinstance(seq, Sequence) and isinstance(mp, Mapping)\n",
+        "runner.py": "from contracts import Batch, check_types\n\ndef execute(raw: dict) -> dict:\n    b = Batch.parse_obj(raw)\n    assert check_types(b.items, b.meta)\n    return b.dict()\n",
+        "tests/test_runner.py": "import unittest, warnings\nfrom runner import execute\n\nclass TestRunner(unittest.TestCase):\n    def test_exec(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            res = execute({'items': ['a'], 'meta': {'k': 1}})\n            self.assertEquals(res, {'items': ['a'], 'meta': {'k': 1}})\n            pyd = [x for x in w if 'Pydantic' in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "collections_abc_import",
+        "legacy_typing_import",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 3,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-043",
+      "category": "negative_control_guards",
+      "difficulty": "hard",
+      "description": "Negative control: HTTP client response.json() must NOT become .model_dump_json()",
+      "files": {
+        "http_client.py": "class FakeResp:\n    def json(self):\n        return {\"status\": \"ok\"}\n\nclass requests:\n    @staticmethod\n    def get(url: str):\n        return FakeResp()\n\ndef fetch_status(url: str) -> dict:\n    resp = requests.get(url)\n    return resp.json()\n",
+        "tests/test_http.py": "import unittest\nfrom http_client import fetch_status\n\nclass TestHttp(unittest.TestCase):\n    def test_fetch(self):\n        self.assertEqual(fetch_status(\"http://local\"), {\"status\": \"ok\"})\n"
+      },
+      "expected_rules": [],
+      "forbidden_rules": [
+        "pydantic_v1_json_to_model_dump_json",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-044",
+      "category": "negative_control_guards",
+      "difficulty": "hard",
+      "description": "Negative control: non-Pydantic inner class Config must NOT become ConfigDict",
+      "files": {
+        "settings.py": "class AppSettings:\n    class Config:\n        DEBUG = True\n        TIMEOUT = 15\n",
+        "tests/test_settings.py": "import unittest\nfrom settings import AppSettings\n\nclass TestSettings(unittest.TestCase):\n    def test_cfg(self):\n        self.assertTrue(AppSettings.Config.DEBUG)\n        self.assertEqual(AppSettings.Config.TIMEOUT, 15)\n"
+      },
+      "expected_rules": [],
+      "forbidden_rules": [
+        "pydantic_v1_inner_config_class"
+      ],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-045",
+      "category": "negative_control_guards",
+      "difficulty": "hard",
+      "description": "Negative control: custom plain class with .dict() alongside real BaseModel",
+      "files": {
+        "mixed.py": "from pydantic import BaseModel\n\nclass PlainBucket:\n    def dict(self) -> dict:\n        return {\"kind\": \"plain\"}\n\nclass RealModel(BaseModel):\n    val: int\n\ndef run_mixed() -> tuple:\n    p = PlainBucket()\n    r = RealModel.parse_obj({\"val\": 42})\n    return p.dict(), r.dict()\n",
+        "tests/test_mixed.py": "import unittest, warnings\nfrom mixed import run_mixed\n\nclass TestMixed(unittest.TestCase):\n    def test_mixed(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            plain_d, real_d = run_mixed()\n            self.assertEqual(plain_d, {\"kind\": \"plain\"})\n            self.assertEqual(real_d, {\"val\": 42})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-046",
+      "category": "negative_control_guards",
+      "difficulty": "hard",
+      "description": "Negative control: custom non-Pydantic @validator decorator must be skipped",
+      "files": {
+        "custom_val.py": "def validator(tag):\n    def wrap(fn):\n        return fn\n    return wrap\n\nclass PlainChecker:\n    @validator(\"ok\")\n    def check(self, x):\n        return x > 0\n",
+        "tests/test_custom.py": "import unittest\nfrom custom_val import PlainChecker\n\nclass TestCustom(unittest.TestCase):\n    def test_check(self):\n        self.assertTrue(PlainChecker().check(5))\n"
+      },
+      "expected_rules": [],
+      "forbidden_rules": [
+        "pydantic_v1_validator_decorator"
+      ],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-047",
+      "category": "negative_control_guards",
+      "difficulty": "hard",
+      "description": "Negative control: already-modern Python 3.12 Pydantic v2 code stays untouched",
+      "files": {
+        "modern.py": "from pydantic import BaseModel, ConfigDict, field_validator\n\nclass Event(BaseModel):\n    name: str\n    tags: list[str] | None = None\n    model_config = ConfigDict(frozen=True)\n\n    @field_validator(\"name\")\n    @classmethod\n    def clean(cls, v: str) -> str:\n        return v.strip()\n",
+        "tests/test_modern.py": "import unittest\nfrom modern import Event\n\nclass TestModern(unittest.TestCase):\n    def test_modern(self):\n        ev = Event.model_validate({\"name\": \" ok \"})\n        self.assertEqual(ev.model_dump(), {\"name\": \"ok\", \"tags\": None})\n"
+      },
+      "expected_rules": [],
+      "forbidden_rules": [
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_inner_config_class"
+      ],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-048",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "UTF-8 multibyte comments and strings preserve exact BytePatch offsets",
+      "files": {
+        "utf8_mod.py": "# Author: Ren\u00e9 \u2014 caf\u00e9 latency metric (\u20ac / \u03bcs)\nfrom typing import Dict, List\nfrom pydantic import BaseModel\n\nclass Telemetry(BaseModel):\n    note: str = \"caf\u00e9 \u2014 \u03bcs\"\n    counts: Dict[str, List[int]]\n\ndef dump_tel(t: Telemetry) -> dict:\n    return t.dict()\n",
+        "tests/test_utf8.py": "import unittest, warnings\nfrom utf8_mod import Telemetry, dump_tel\n\nclass TestUtf8(unittest.TestCase):\n    def test_utf8(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            t = Telemetry(counts={\"\u03b1\": [1, 2]})\n            self.assertEquals(dump_tel(t)[\"note\"], \"caf\u00e9 \u2014 \u03bcs\")\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "pydantic_v1_dict_to_model_dump",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-049",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Module-level import alias `import schemas` with `schemas.Model.parse_obj`",
+      "files": {
+        "schemas.py": "from pydantic import BaseModel\n\nclass Job(BaseModel):\n    jid: int\n",
+        "worker.py": "import schemas\n\ndef run_job(raw: dict) -> dict:\n    j = schemas.Job.parse_obj(raw)\n    return j.dict()\n",
+        "tests/test_worker.py": "import unittest, warnings\nfrom worker import run_job\n\nclass TestW(unittest.TestCase):\n    def test_w(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertEqual(run_job({'jid': 9}), {'jid': 9})\n            pyd = [x for x in w if 'Pydantic' in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 3,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-050",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Nested BaseModel defined inside a test function",
+      "files": {
+        "tests/test_nested_cls.py": "import unittest, warnings\nfrom pydantic import BaseModel, validator\n\nclass TestLocalModel(unittest.TestCase):\n    def test_local(self):\n        class Inner(BaseModel):\n            code: str\n            @validator(\"code\", pre=True)\n            def norm(cls, v):\n                return v.upper()\n            class Config:\n                extra = \"forbid\"\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter(\"always\")\n            m = Inner.parse_obj({\"code\": \"abc\"})\n            self.assertEquals(m.dict(), {\"code\": \"ABC\"})\n            pyd = [x for x in w if \"Pydantic\" in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_validator_decorator",
+        "pydantic_v1_inner_config_class",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 1,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-051",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "Chained BaseModel(...).dict() and .json() expression",
+      "files": {
+        "chain.py": "from pydantic import BaseModel\n\nclass Point(BaseModel):\n    x: int\n    y: int\n\ndef point_dict() -> dict:\n    return Point(x=1, y=2).dict()\n\ndef point_json() -> str:\n    return Point(x=1, y=2).json()\n",
+        "tests/test_chain.py": "import json, unittest, warnings\nfrom chain import point_dict, point_json\n\nclass TestChain(unittest.TestCase):\n    def test_chain(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            self.assertEqual(point_dict(), {'x': 1, 'y': 2})\n            self.assertEqual(json.loads(point_json()), {'x': 1, 'y': 2})\n            pyd = [x for x in w if 'Pydantic' in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "pydantic_v1_dict_to_model_dump",
+        "pydantic_v1_json_to_model_dump_json"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 2,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    },
+    {
+      "case_id": "BM-052",
+      "category": "multi_module_repos",
+      "difficulty": "hard",
+      "description": "5-module package hierarchy with relative imports and collections.abc",
+      "files": {
+        "pkg/__init__.py": "",
+        "pkg/models.py": "from typing import List\nfrom pydantic import BaseModel\n\nclass Task(BaseModel):\n    title: str\n    labels: List[str]\n",
+        "pkg/store.py": "from collections import Sequence\nfrom .models import Task\n\ndef validate_batch(tasks) -> bool:\n    return isinstance(tasks, Sequence) and all(isinstance(t, Task) for t in tasks)\n",
+        "pkg/runner.py": "from .models import Task\nfrom .store import validate_batch\n\ndef serialize_tasks(raw_list: list) -> list:\n    objs = [Task.parse_obj(r) for r in raw_list]\n    assert validate_batch(objs)\n    return [o.dict() for o in objs]\n",
+        "tests/test_pkg.py": "import unittest, warnings\nfrom pkg.runner import serialize_tasks\n\nclass TestPkg(unittest.TestCase):\n    def test_pkg(self):\n        with warnings.catch_warnings(record=True) as w:\n            warnings.simplefilter('always')\n            res = serialize_tasks([{'title': 'migrate', 'labels': ['ast']}])\n            self.assertEquals(res, [{'title': 'migrate', 'labels': ['ast']}])\n            pyd = [x for x in w if 'Pydantic' in type(x.message).__name__]\n            self.assertEqual(len(pyd), 0)\n"
+      },
+      "expected_rules": [
+        "legacy_typing_import",
+        "collections_abc_import",
+        "pydantic_v1_parse_obj_to_model_validate",
+        "pydantic_v1_dict_to_model_dump",
+        "deprecated_unittest_assertions"
+      ],
+      "forbidden_rules": [],
+      "expected_min_waves": 4,
+      "expected_scc_count": 0,
+      "test_command": "auto"
+    }
+  ]
+}
